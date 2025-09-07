@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tariff Impact Calculator — by Hunter M. Heasley</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg: #0a0a0a;
+      --panel: #151515;
+      --gold: #d4af37;
+      --gold-soft: #b8942f;
+      --muted: #9a9a9a;
+      --ok: #27ae60;
+      --bad: #e74c3c;
+    }
+    body { margin: 0; background: var(--bg); color: var(--gold); font-family: Inter, sans-serif; }
+    h1 { font-size: 2rem; margin: 0; }
+    h2 { font-size: 1.25rem; margin-top: 0; }
+    .wrap { max-width: 1200px; margin: 0 auto; padding: 24px; }
+    .topbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; }
+    .sub { color: var(--muted); font-size: 0.9rem; }
+    .grid { display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 18px; }
+    @media(max-width:980px){ .grid { grid-template-columns: 1fr; } }
+    .card { background: #151515; border: 1px solid #242424; border-radius: 16px; padding: 16px; }
+    .row { display:grid; grid-template-columns: repeat(6,1fr); gap:8px; align-items:center; }
+    .tbl { display:grid; gap:8px; margin-top: 10px; }
+    input, select { background:#0d0d0d; color:var(--gold); border:1px solid #2a2a2a; border-radius:10px; padding:8px; }
+    .btn { background:#222; color:var(--gold); border:1px solid #444; border-radius:20px; padding:8px 14px; cursor:pointer; }
+    .btn:hover { border-color: var(--gold-soft); }
+    canvas { background:#0b0b0b; border:1px solid #1f1f1f; border-radius:14px; padding:8px; }
+    .foot { margin-top: 18px; color: var(--muted); text-align: center; font-size:0.85rem; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="topbar">
+      <div>
+        <h1>Tariff Impact Calculator</h1>
+        <div class="sub">by Hunter M. Heasley</div>
+      </div>
+      <div>
+        <button class="btn" id="calcBtn">Calculate</button>
+        <button class="btn" id="addRowBtn">Add Product</button>
+        <button class="btn" id="resetBtn">Reset</button>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <h2>Products & Assumptions</h2>
+        <div class="row header">
+          <div>Product</div><div>Unit Cost</div><div>Tariff %</div><div>Pass-through %</div><div>Price (pre)</div><div>Qty</div>
+        </div>
+        <div class="tbl" id="tableBody"></div>
+      </div>
+
+      <div class="card">
+        <h2>Charts</h2>
+        <canvas id="priceChart" height="180"></canvas>
+        <canvas id="marginChart" height="180"></canvas>
+        <canvas id="profitChart" height="180"></canvas>
+      </div>
+    </div>
+    <div class="foot">© <span id="year"></span> Tariff Impact Calculator</div>
+  </div>
+
+<script>
+const $ = s=>document.querySelector(s);
+let rows=[{name:'Widget A',cost:12,tariff:15,pass:50,price:20,qty:500}];
+
+function paintTable(){
+  const body=$('#tableBody');
+  body.innerHTML='';
+  rows.forEach((r,i)=>{
+    const div=document.createElement('div');
+    div.className='row';
+    div.innerHTML=`<input value="${r.name}" data-k="name"/>`
+      +`<input type=number value="${r.cost}" data-k="cost"/>`
+      +`<input type=number value="${r.tariff}" data-k="tariff"/>`
+      +`<input type=number value="${r.pass}" data-k="pass"/>`
+      +`<input type=number value="${r.price}" data-k="price"/>`
+      +`<input type=number value="${r.qty}" data-k="qty"/>`;
+    div.querySelectorAll('input').forEach(inp=>{
+      inp.oninput=()=>{rows[i][inp.dataset.k]=inp.dataset.k==="name"?inp.value:Number(inp.value)}
+    });
+    body.appendChild(div);
+  });
+}
+
+function compute(r){
+  const tariffPer=r.cost*(r.tariff/100);
+  const newCost=r.cost+tariffPer;
+  const newPrice=r.price+(tariffPer*(r.pass/100));
+  const gmPre=(r.price-r.cost)/r.price;
+  const gmPost=(newPrice-newCost)/newPrice;
+  const profitDelta=((newPrice-newCost)-(r.price-r.cost))*r.qty;
+  return {newPrice,gmPre:gmPre*100,gmPost:gmPost*100,profitDelta};
+}
+
+let priceChart,marginChart,profitChart;
+function buildCharts(){
+  const labels=rows.map(r=>r.name);
+  const calc=rows.map(compute);
+  const before=rows.map(r=>r.price);
+  const after=calc.map(c=>c.newPrice);
+  const gmPre=calc.map(c=>c.gmPre);
+  const gmPost=calc.map(c=>c.gmPost);
+  const profit=calc.map(c=>c.profitDelta);
+
+  if(priceChart)priceChart.destroy();
+  if(marginChart)marginChart.destroy();
+  if(profitChart)profitChart.destroy();
+
+  priceChart=new Chart($('#priceChart'),{type:'bar',data:{labels,datasets:[{label:'Price (Pre)',data:before,backgroundColor:'#b8942f'},{label:'Price (Post)',data:after,backgroundColor:'#d4af37'}]},options:{responsive:true}});
+
+  marginChart=new Chart($('#marginChart'),{type:'line',data:{labels,datasets:[{label:'GM% (Pre)',data:gmPre,borderColor:'#b8942f'},{label:'GM% (Post)',data:gmPost,borderColor:'#d4af37'}]},options:{responsive:true}});
+
+  profitChart=new Chart($('#profitChart'),{type:'bar',data:{labels,datasets:[{label:'Profit Δ',data:profit,backgroundColor:profit.map(v=>v>=0?'#27ae60':'#e74c3c')}]},options:{responsive:true}});
+}
+
+$('#calcBtn').onclick=()=>buildCharts();
+$('#addRowBtn').onclick=()=>{rows.push({name:'New Product',cost:0,tariff:0,pass:0,price:0,qty:0});paintTable()};
+$('#resetBtn').onclick=()=>{rows=[{name:'Widget A',cost:12,tariff:15,pass:50,price:20,qty:500}];paintTable();buildCharts()};
+
+paintTable();buildCharts();
+$('#year').textContent=new Date().getFullYear();
+</script>
+</body>
+</html>
